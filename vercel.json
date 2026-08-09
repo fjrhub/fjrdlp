@@ -1,8 +1,0 @@
-{
-  "functions": {
-    "api/get_url.py": {
-      "runtime": "python3.9",
-      "maxDuration": 30
-    }
-  }
-}
