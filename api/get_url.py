@@ -27,6 +27,9 @@ class Handler(BaseHTTPRequestHandler):
         query_params = parse_qs(parsed_path.query)
         target_url = query_params.get('url', [None])[0]
 
+        # New: support manual yt-dlp format from query parameter
+        manual_format = query_params.get('format', [None])[0]
+
         if not target_url:
             self._send_json_response(400, {
                 "status": "error", 
@@ -39,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
             'quiet': True,
             'no_warnings': True,
             'skip_download': True,
-            'format': 'best[ext=mp4]/best',
+            'format': manual_format or 'best[ext=mp4]/best',
             'noplaylist': True,
         }
 
@@ -49,6 +52,7 @@ class Handler(BaseHTTPRequestHandler):
 
                 default_video_url = info.get('url')
                 formats = info.get('formats', [])
+                requested_formats = info.get('requested_formats', [])
                 best_mp4_url = None
 
                 # Find the best MP4 format that includes both audio and video
@@ -60,7 +64,24 @@ class Handler(BaseHTTPRequestHandler):
                         best_mp4_url = fmt.get('url')
                         break
 
-                final_video_url = best_mp4_url or default_video_url
+                # If manual format is provided, respect yt-dlp selected URL
+                if manual_format:
+                    final_video_url = default_video_url
+
+                    # Fallback for formats that return requested_formats
+                    if not final_video_url and requested_formats:
+                        final_video_url = requested_formats[0].get('url')
+
+                    # Last fallback: take any available format URL
+                    if not final_video_url:
+                        for fmt in formats:
+                            if fmt.get('url'):
+                                final_video_url = fmt.get('url')
+                                break
+
+                # Default behavior: prioritize MP4 with audio + video
+                else:
+                    final_video_url = best_mp4_url or default_video_url
 
                 self._send_json_response(200, {
                     "status": "success",
