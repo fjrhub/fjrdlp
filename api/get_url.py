@@ -3,29 +3,38 @@ import json
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-class handler(BaseHTTPRequestHandler):
+
+class Handler(BaseHTTPRequestHandler):
+    """HTTP Request Handler for extracting video information using yt-dlp."""
+
+    def _send_json_response(self, status_code: int, data: dict):
+        """Helper method to send a JSON response with CORS headers."""
+        self.send_response(status_code)
+        self.send_header('Content-Type', 'application/json')
+        
+        # CORS Headers (Required for frontend cross-origin requests)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode('utf-8'))
+
     def do_GET(self):
-        # Parse URL dan parameter
+        """Handle GET requests to extract video metadata and direct URL."""
+        # Parse URL and query parameters
         parsed_path = urlparse(self.path)
-        query = parse_qs(parsed_path.query)
-        ig_url = query.get('url', [None])[0]
+        query_params = parse_qs(parsed_path.query)
+        target_url = query_params.get('url', [None])[0]
 
-        # Helper untuk mengirim response JSON
-        def send_json(status_code, data):
-            self.send_response(status_code)
-            self.send_header('Content-Type', 'application/json')
-            # CORS Headers (Wajib agar bisa dipanggil dari domain frontend)
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
-            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-            self.end_headers()
-            self.wfile.write(json.dumps(data).encode('utf-8'))
-
-        if not ig_url:
-            send_json(400, {"status": "error", "message": "Parameter 'url' wajib diisi"})
+        if not target_url:
+            self._send_json_response(400, {
+                "status": "error", 
+                "message": "Missing required parameter: 'url'"
+            })
             return
 
-        # Setting yt-dlp
+        # yt-dlp configuration options
         ydl_opts = {
             'quiet': True,
             'no_warnings': True,
@@ -36,32 +45,38 @@ class handler(BaseHTTPRequestHandler):
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(ig_url, download=False)
-                
-                video_url = info.get('url')
+                info = ydl.extract_info(target_url, download=False)
+
+                default_video_url = info.get('url')
                 formats = info.get('formats', [])
                 best_mp4_url = None
-                
-                # Cari format mp4 yang sudah include audio
-                for f in formats:
-                    if f.get('ext') == 'mp4' and f.get('acodec') != 'none' and f.get('vcodec') != 'none':
-                        best_mp4_url = f.get('url')
+
+                # Find the best MP4 format that includes both audio and video
+                for fmt in formats:
+                    has_audio = fmt.get('acodec') != 'none'
+                    has_video = fmt.get('vcodec') != 'none'
+                    
+                    if fmt.get('ext') == 'mp4' and has_audio and has_video:
+                        best_mp4_url = fmt.get('url')
                         break
 
-                final_url = best_mp4_url or video_url
+                final_video_url = best_mp4_url or default_video_url
 
-                send_json(200, {
+                self._send_json_response(200, {
                     "status": "success",
                     "title": info.get('title', ''),
                     "thumbnail": info.get('thumbnail', ''),
-                    "video_url": final_url
+                    "video_url": final_video_url
                 })
 
         except Exception as e:
-            send_json(500, {"status": "error", "message": str(e)})
+            self._send_json_response(500, {
+                "status": "error", 
+                "message": str(e)
+            })
 
-    # Handle CORS preflight request (OPTIONS)
     def do_OPTIONS(self):
+        """Handle CORS preflight (OPTIONS) requests."""
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
