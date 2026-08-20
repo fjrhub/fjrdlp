@@ -6,3 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     "yt-dlp @ git+https://github.com/yt-dlp/yt-dlp.git",
 ]
+
+[tool.vercel]
+entrypoint = "api.get_url:handler"
