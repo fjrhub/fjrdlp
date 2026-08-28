@@ -38,22 +38,25 @@ class handler(BaseHTTPRequestHandler):
             'quiet': True,
             'no_warnings': True,
             'skip_download': True,
-            'format': 'best[ext=mp4]/best',
+            'format': 'best', # PERBAIKAN: Gunakan 'best' agar yt-dlp otomatis memilih format terbaik yang sudah include audio
             'noplaylist': True,
+            # PERBAIKAN: Tambahkan User-Agent palsu agar tidak diblokir (403) oleh TikTok/Instagram
+            'http_headers': {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            }
         }
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(ig_url, download=False)
-                formats = info.get('formats', [])
-                best_mp4_url = None
                 
-                for f in formats:
-                    if f.get('ext') == 'mp4' and f.get('acodec') != 'none' and f.get('vcodec') != 'none':
-                        best_mp4_url = f.get('url')
-                        break
-                        
-                final_url = best_mp4_url or info.get('url')
+                # PERBAIKAN: Hapus loop manual yang kaku (acodec/vcodec). 
+                # Biarkan yt-dlp yang mengurus format terbaiknya.
+                final_url = info.get('url')
+                
+                # Fallback: Jika platform memisahkan stream video & audio (DASH), ambil URL video utamanya
+                if not final_url and info.get('requested_formats'):
+                    final_url = info['requested_formats'][0].get('url')
                 
                 self.send_json(200, {
                     "status": "success",
@@ -80,4 +83,4 @@ class handler(BaseHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-        self.end_headers()
+        self.end_headers()c
