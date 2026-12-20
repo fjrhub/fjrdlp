@@ -60,34 +60,40 @@ class handler(BaseHTTPRequestHandler):
         self.send_json(200, {"status": "success", "yt_dlp_version": YTDLP_VERSION})
 
     def handle_tekateki(self):
-        """
-        Mengambil data teka-teki dari API eksternal (api-faa.my.id).
-        Menangani error jaringan dan parsing JSON dengan aman.
-        """
         try:
             logger.info("Fetching teka-teki dari API eksternal...")
-            req = urllib.request.Request(TEKATEKI_API_URL, headers={'User-Agent': DEFAULT_USER_AGENT})
+            headers = {
+                'User-Agent': DEFAULT_USER_AGENT,
+                'Accept': 'application/json, text/plain, */*',
+                'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+                'Referer': 'https://api-faa.my.id/',
+            }
+            req = urllib.request.Request(TEKATEKI_API_URL, headers=headers)
             
             with urllib.request.urlopen(req, timeout=10) as response:
                 data = json.loads(response.read().decode('utf-8'))
-                
-                # Format respons agar konsisten dengan standar API kita
                 self.send_json(200, {
                     "status": "success",
                     "creator": data.get("creator", "Faa"),
                     "result": data.get("result", {})
                 })
                 
+        except urllib.error.HTTPError as e:
+            body = e.read().decode('utf-8', errors='ignore')[:300]
+            logger.error(f"HTTP Error {e.code} tekateki: {body}")
+            self.send_json(502, {
+                "status": "error",
+                "code": e.code,
+                "message": "Ditolak server target",
+                "preview": body
+            })
         except urllib.error.URLError as e:
             logger.error(f"Network Error fetching tekateki: {str(e)}")
             self.send_json(502, {"status": "error", "message": "Gagal terhubung ke API teka-teki"})
-        except json.JSONDecodeError:
-            logger.error("Invalid JSON response from tekateki API")
-            self.send_json(500, {"status": "error", "message": "Respons dari API tidak valid"})
         except Exception as e:
             logger.error(f"Unexpected Error in tekateki: {str(e)}")
             self.send_json(500, {"status": "error", "message": "Terjadi kesalahan internal"})
-
+            
     def handle_get_url(self, parsed_path):
         """
         Mengekstrak informasi video menggunakan yt_dlp.
